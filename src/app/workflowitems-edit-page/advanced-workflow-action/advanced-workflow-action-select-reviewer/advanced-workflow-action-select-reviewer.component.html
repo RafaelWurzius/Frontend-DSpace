@@ -1,4 +1,5 @@
 <div>
+  <!-- Descrição da ação, dependendo da quantidade de revisores -->
   @if (multipleReviewers) {
     <p>{{ 'advanced-workflow-action.select-reviewer.description-multiple' | translate }}</p>
   }
@@ -6,6 +7,7 @@
     <p>{{ 'advanced-workflow-action.select-reviewer.description-single' | translate }}</p>
   }
 
+  <!-- === Seleção de revisores (com botão de orientador integrado) === -->
   @if (groupId !== undefined) {
     <ds-reviewers-list
       [actionConfig]="reviewersListActionConfig"
@@ -13,27 +15,45 @@
       [ngClass]="groupId ? 'reviewersListWithGroup' : ''"
       [multipleReviewers]="multipleReviewers"
       (selectedReviewersUpdated)="selectedReviewers = $event; displayError = false"
+      (advisorSelected)="onAdvisorSelected($event)" 
       messagePrefix="advanced-workflow-action-select-reviewer.groups.form.reviewers-list"
     ></ds-reviewers-list>
   }
+
+  <!-- Erro caso nenhum revisor seja selecionado -->
   @if (displayError) {
     <small class="invalid-feedback d-block mb-3">
       {{ 'advanced-workflow-action.select-reviewer.no-reviewer-selected.error' | translate }}
     </small>
   }
 
-  @if (item$ | async) {
-    <ds-modify-item-overview
-      [item]="item$ | async">
-    </ds-modify-item-overview>
+  <!-- Erro caso nenhum orientador seja selecionado -->
+  @if (advisorError) {
+    <small class="invalid-feedback d-block mb-3">
+      {{ 'advanced-workflow-action.select-reviewer.no-advisor-selected.error' | translate }}
+    </small>
   }
 
-  <div class="d-flex flex-wrap justify-content-end">
-    <button class="btn btn-default" (click)="previousPage()">
-      {{'workflow-item.' + getType() + '.button.cancel' | translate}}
+  <!-- Mostrar o orientador selecionado -->
+  @if (selectedAdvisor) {
+    <div class="alert alert-info mt-3">
+      <strong>{{ 'advanced-workflow-action.select-reviewer.advisor.selected.label' | translate }}:</strong>
+      {{ selectedAdvisor.name || selectedAdvisor.email }}
+    </div>
+  }
+
+  <!-- === Preview do item === -->
+  @if (item$ | async) {
+    <ds-modify-item-overview [item]="item$ | async"></ds-modify-item-overview>
+  }
+
+  <!-- === Botões === -->
+  <div class="d-flex flex-wrap justify-content-end mt-3">
+    <button class="btn btn-default me-2" (click)="previousPage()">
+      {{ 'workflow-item.' + getType() + '.button.cancel' | translate }}
     </button>
     <button class="btn btn-primary" (click)="performAction()">
-      {{'workflow-item.' + getType() + '.button.confirm' | translate}}
+      {{ 'workflow-item.' + getType() + '.button.confirm' | translate }}
     </button>
   </div>
 </div>

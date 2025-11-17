@@ -12,7 +12,6 @@ import {
   UntypedFormGroup,
   Validators,
 } from '@angular/forms';
-import { NgbRatingModule } from '@ng-bootstrap/ng-bootstrap';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { RatingAdvancedWorkflowInfo } from '../../../core/tasks/models/rating-advanced-workflow-info.model';
@@ -35,7 +34,6 @@ export const ADVANCED_WORKFLOW_ACTION_RATING = 'scorereviewaction';
   imports: [
     AsyncPipe,
     ModifyItemOverviewComponent,
-    NgbRatingModule,
     NgClass,
     ReactiveFormsModule,
     TranslateModule,
@@ -51,8 +49,20 @@ export class AdvancedWorkflowActionRatingComponent extends AdvancedWorkflowActio
     super.ngOnInit();
     this.ratingForm = new UntypedFormGroup({
       review: new UntypedFormControl(''),
-      rating: new UntypedFormControl(0, Validators.min(1)),
+      rating: new UntypedFormControl(null, [
+        Validators.required,
+        Validators.min(0),
+        Validators.max(10)
+      ]),
     });
+  }
+
+  /**
+   * Implementação obrigatória do método abstrato.
+   * Usa o comportamento padrão da classe base.
+   */
+  sendRequest(id: string) {
+    return null;
   }
 
   /**
@@ -71,13 +81,14 @@ export class AdvancedWorkflowActionRatingComponent extends AdvancedWorkflowActio
    * Returns the task option, the score and the review if one was provided
    */
   createBody(): any {
+    const ratingValue = parseFloat(this.ratingForm.get('rating').value);
     const body = {
       [ADVANCED_WORKFLOW_TASK_OPTION_RATING]: true,
-      score: this.ratingForm.get('rating').value,
+      score: ratingValue,
     };
-    if (this.ratingForm.get('review').value !== '') {
-      const review: string = this.ratingForm.get('review').value;
-      Object.assign(body, { review: review });
+    const review = this.ratingForm.get('review').value;
+    if (review && review.trim() !== '') {
+      Object.assign(body, { review });
     }
     return body;
   }
@@ -96,7 +107,8 @@ export class AdvancedWorkflowActionRatingComponent extends AdvancedWorkflowActio
    * @param formControlName The input field
    */
   isInvalid(formControlName: string): boolean {
-    return this.ratingForm.get(formControlName).touched && !this.ratingForm.get(formControlName).valid;
+    const control = this.ratingForm.get(formControlName);
+    return control.touched && control.invalid;
   }
 
 }

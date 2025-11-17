@@ -59,10 +59,10 @@ enum SubKey {
 
 /**
  * A custom {@link MembersListComponent} for the advanced SelectReviewer workflow.
+ * Agora permite também selecionar um Orientador via botão.
  */
 @Component({
   selector: 'ds-reviewers-list',
-  // templateUrl: './reviewers-list.component.html',
   templateUrl: '../../../../access-control/group-registry/group-form/members-list/members-list.component.html',
   standalone: true,
   imports: [
@@ -89,6 +89,10 @@ export class ReviewersListComponent extends MembersListComponent implements OnIn
 
   @Output()
   selectedReviewersUpdated: EventEmitter<EPerson[]> = new EventEmitter();
+
+  /** Novo evento emitido quando um Orientador é selecionado */
+  @Output()
+  advisorSelected: EventEmitter<EPerson> = new EventEmitter();
 
   selectedReviewers: EPerson[] = [];
 
@@ -154,17 +158,13 @@ export class ReviewersListComponent extends MembersListComponent implements OnIn
 
   /**
    * Checks whether the given {@link possibleMember} is part of the {@link selectedReviewers}.
-   *
-   * @param possibleMember The {@link EPerson} that needs to be checked
    */
   isMemberOfGroup(possibleMember: EPerson): Observable<boolean> {
     return of(hasValue(this.selectedReviewers.find((reviewer: EPerson) => reviewer.id === possibleMember.id)));
   }
 
   /**
-   * Removes the {@link eperson} from the {@link selectedReviewers}
-   *
-   * @param eperson The {@link EPerson} to remove
+   * Remove reviewer da lista.
    */
   deleteMemberFromGroup(eperson: EPerson) {
     const index = this.selectedReviewers.findIndex((reviewer: EPerson) => reviewer.id === eperson.id);
@@ -176,10 +176,7 @@ export class ReviewersListComponent extends MembersListComponent implements OnIn
   }
 
   /**
-   * Adds the {@link eperson} to the {@link selectedReviewers} (or replaces it when {@link multipleReviewers} is
-   * `false`). Afterwards it will emit the list.
-   *
-   * @param eperson The {@link EPerson} to add to the list
+   * Adiciona reviewer à lista.
    */
   addMemberToGroup(eperson: EPerson) {
     if (!this.multipleReviewers) {
@@ -188,6 +185,17 @@ export class ReviewersListComponent extends MembersListComponent implements OnIn
     this.selectedReviewers.push(eperson);
     this.retrieveMembers(this.config.currentPage);
     this.selectedReviewersUpdated.emit(this.selectedReviewers);
+  }
+
+  /**
+   * Novo método: Seleciona um orientador (advisor)
+   */
+  selectAsAdvisor(eperson: EPerson) {
+    this.advisorSelected.emit(eperson);
+    this.notificationsService.info(
+      this.translateService.instant('advanced-workflow-action.select-reviewer.advisor-selected.title'),
+      `${eperson.name} foi selecionado como orientador`
+    );
   }
 
 }

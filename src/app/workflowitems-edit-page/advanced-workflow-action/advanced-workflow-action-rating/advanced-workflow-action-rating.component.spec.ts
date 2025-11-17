@@ -12,7 +12,6 @@ import {
   ActivatedRoute,
   Router,
 } from '@angular/router';
-import { NgbModule } from '@ng-bootstrap/ng-bootstrap';
 import { TranslateModule } from '@ngx-translate/core';
 import { of } from 'rxjs';
 
@@ -67,7 +66,6 @@ describe('AdvancedWorkflowActionRatingComponent', () => {
     await TestBed.configureTestingModule({
       imports: [
         FormsModule,
-        NgbModule,
         ReactiveFormsModule,
         TranslateModule.forRoot(),
         AdvancedWorkflowActionRatingComponent,
@@ -116,10 +114,9 @@ describe('AdvancedWorkflowActionRatingComponent', () => {
     let ratingAdvancedWorkflowInfo: RatingAdvancedWorkflowInfo;
     beforeEach(() => {
       ratingAdvancedWorkflowInfo = new RatingAdvancedWorkflowInfo();
-      ratingAdvancedWorkflowInfo.maxValue = 5;
+      ratingAdvancedWorkflowInfo.maxValue = 10;
       spyOn(component, 'getAdvancedInfo').and.returnValue(ratingAdvancedWorkflowInfo);
       spyOn(component, 'previousPage');
-      // The form validators are set in the HTML code so the getAdvancedInfo needs to return a value
       fixture.detectChanges();
     });
 
@@ -129,11 +126,11 @@ describe('AdvancedWorkflowActionRatingComponent', () => {
         fixture.detectChanges();
       });
 
-      it('should call the claimedTaskDataService with the rating and the required description when it has been rated and return to the mydspace page', () => {
+      it('should call the claimedTaskDataService with the rating (0.0–10.0) and required description', () => {
         spyOn(claimedTaskDataService, 'submitTask').and.returnValue(of(new ProcessTaskResponse(true)));
         component.ratingForm.setValue({
           review: 'Good job!',
-          rating: 4,
+          rating: 8.5,
         });
 
         component.performAction();
@@ -141,7 +138,7 @@ describe('AdvancedWorkflowActionRatingComponent', () => {
         expect(claimedTaskDataService.submitTask).toHaveBeenCalledWith(claimedTaskId, {
           [ADVANCED_WORKFLOW_TASK_OPTION_RATING]: true,
           review: 'Good job!',
-          score: 4,
+          score: 8.5,
         });
         expect(notificationService.success).toHaveBeenCalled();
         expect(component.previousPage).toHaveBeenCalled();
@@ -151,7 +148,7 @@ describe('AdvancedWorkflowActionRatingComponent', () => {
         spyOn(claimedTaskDataService, 'submitTask').and.returnValue(of(new ProcessTaskResponse(true)));
         component.ratingForm.setValue({
           review: '',
-          rating: 4,
+          rating: 9.0,
         });
 
         component.performAction();
@@ -168,36 +165,36 @@ describe('AdvancedWorkflowActionRatingComponent', () => {
         fixture.detectChanges();
       });
 
-      it('should call the claimedTaskDataService with the optional review when provided and return to the mydspace page', () => {
+      it('should call the claimedTaskDataService with optional review when provided', () => {
         spyOn(claimedTaskDataService, 'submitTask').and.returnValue(of(new ProcessTaskResponse(true)));
         component.ratingForm.setValue({
-          review: 'Good job!',
-          rating: 4,
+          review: 'Nice work!',
+          rating: 7.2,
         });
 
         component.performAction();
 
         expect(claimedTaskDataService.submitTask).toHaveBeenCalledWith(claimedTaskId, {
           [ADVANCED_WORKFLOW_TASK_OPTION_RATING]: true,
-          review: 'Good job!',
-          score: 4,
+          review: 'Nice work!',
+          score: 7.2,
         });
         expect(notificationService.success).toHaveBeenCalled();
         expect(component.previousPage).toHaveBeenCalled();
       });
 
-      it('should call the claimedTaskDataService when the optional description is empty and return to the mydspace page', () => {
+      it('should call the claimedTaskDataService when optional description is empty', () => {
         spyOn(claimedTaskDataService, 'submitTask').and.returnValue(of(new ProcessTaskResponse(true)));
         component.ratingForm.setValue({
           review: '',
-          rating: 4,
-        });
+          rating: 6.0,
+        }); 
 
         component.performAction();
 
         expect(claimedTaskDataService.submitTask).toHaveBeenCalledWith(claimedTaskId, {
           [ADVANCED_WORKFLOW_TASK_OPTION_RATING]: true,
-          score: 4,
+          score: 6.0,
         });
         expect(notificationService.success).toHaveBeenCalled();
         expect(component.previousPage).toHaveBeenCalled();

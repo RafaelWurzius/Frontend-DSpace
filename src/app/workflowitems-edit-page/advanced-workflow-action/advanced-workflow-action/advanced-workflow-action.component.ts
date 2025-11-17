@@ -8,8 +8,8 @@ import {
   Router,
 } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
-import { Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { Observable, of } from 'rxjs';
+import { map, catchError } from 'rxjs/operators';
 
 import { RequestService } from '../../../core/data/request.service';
 import { WorkflowActionDataService } from '../../../core/data/workflow-action-data.service';
@@ -24,9 +24,8 @@ import { WorkflowItemActionPageDirective } from '../../workflow-item-action-page
 
 /**
  * Abstract component for rendering an advanced claimed task's workflow page
- * To create a child-component for a new option:
- * - Set the "{@link getType}()" of the component
- * - Implement the {@link createBody}, should always contain at least the ADVANCED_WORKFLOW_TASK_OPTION_*
+ * 
+ * ✅ Atualizado para suportar envio de orientador (advisor).
  */
 @Component({
   selector: 'ds-advanced-workflow-action',
@@ -59,11 +58,44 @@ export abstract class AdvancedWorkflowActionComponent extends WorkflowItemAction
     );
   }
 
-  /**
-   * Performs the action and shows a notification based on the outcome of the action
-   */
-  performAction(): void {
-    this.sendRequest(this.route.snapshot.queryParams.claimedTask).subscribe((successful: boolean) => {
+/**
+ * Performs the action and shows a notification based on the outcome of the action.
+ *
+ * 🔹 Atualizado para permitir envio de orientador junto com revisores.
+ */
+performAction(): void {
+  const taskId = this.route.snapshot.queryParams.claimedTask;
+  const body = this.createBody();
+
+  const hasAdvisor = !!(body && body.advisor);
+
+  // Força tipo genérico para unificar retorno dos dois serviços
+  let request$: Observable<any>;
+
+  if (hasAdvisor) {
+    request$ = this.workflowActionService.performActionWithAdvisor(taskId, body) as unknown as Observable<any>;
+  } else {
+    request$ = this.claimedTaskDataService.submitTask(taskId, body) as unknown as Observable<any>;
+  }
+
+  request$
+    .pipe(
+      map((response: any) => {
+        // Caso padrão do submitTask()
+        if (response && typeof response.hasSucceeded === 'boolean') {
+          return response.hasSucceeded;
+        }
+
+        // Caso do performActionWithAdvisor (RemoteData)
+        if (response && response.payload) {
+          return true;
+        }
+
+        return false;
+      }),
+      catchError(() => of(false))
+    )
+    .subscribe((successful: boolean) => {
       if (successful) {
         const title = this.translationService.get('workflow-item.' + this.type + '.notification.success.title');
         const content = this.translationService.get('workflow-item.' + this.type + '.notification.success.content');
@@ -75,21 +107,16 @@ export abstract class AdvancedWorkflowActionComponent extends WorkflowItemAction
         this.notificationsService.error(title, content);
       }
     });
-  }
+}
 
   /**
-   * Submits the task with the given {@link createBody}.
-   *
-   * @param id The task id
-   */
-  sendRequest(id: string): Observable<boolean> {
-    return this.claimedTaskDataService.submitTask(id, this.createBody()).pipe(
-      map((processTaskResponse: ProcessTaskResponse) => processTaskResponse.hasSucceeded),
-    );
-  }
-
-  /**
-   * The body that needs to be passed to the {@link ClaimedTaskDataService}.submitTask().
+   * Abstract method — cada ação deve definir o corpo da requisição.
+   * Exemplo:
+   * {
+   *   submit_select_reviewer: true,
+   *   eperson: [...],
+   *   advisor: 'uuid'
+   * }
    */
   abstract createBody(): any;
 

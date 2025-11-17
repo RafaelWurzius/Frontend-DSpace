@@ -7,6 +7,7 @@ import {
   Component,
   OnDestroy,
   OnInit,
+  ViewChild,
 } from '@angular/core';
 import {
   ActivatedRoute,
@@ -17,7 +18,8 @@ import {
   TranslateModule,
   TranslateService,
 } from '@ngx-translate/core';
-import { Subscription } from 'rxjs';
+import { Subscription, Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
 
 import { EPersonListActionConfig } from '../../../access-control/group-registry/group-form/members-list/members-list.component';
 import { RequestService } from '../../../core/data/request.service';
@@ -28,6 +30,7 @@ import { WorkflowItemDataService } from '../../../core/submission/workflowitem-d
 import { ClaimedTaskDataService } from '../../../core/tasks/claimed-task-data.service';
 import { SelectReviewerAdvancedWorkflowInfo } from '../../../core/tasks/models/select-reviewer-advanced-workflow-info.model';
 import { WorkflowAction } from '../../../core/tasks/models/workflow-action-object.model';
+import { ProcessTaskResponse } from '../../../core/tasks/models/process-task-response';
 import { ModifyItemOverviewComponent } from '../../../item-page/edit-item-page/modify-item-overview/modify-item-overview.component';
 import { hasValue } from '../../../shared/empty.util';
 import { NotificationsService } from '../../../shared/notifications/notifications.service';
@@ -38,7 +41,7 @@ export const ADVANCED_WORKFLOW_TASK_OPTION_SELECT_REVIEWER = 'submit_select_revi
 export const ADVANCED_WORKFLOW_ACTION_SELECT_REVIEWER = 'selectrevieweraction';
 
 /**
- * The page on which Review Managers can assign Reviewers to review an item.
+ * Página onde gestores de revisão podem atribuir revisores e selecionar um orientador.
  */
 @Component({
   selector: 'ds-advanced-workflow-action-select-reviewer',
@@ -53,23 +56,37 @@ export const ADVANCED_WORKFLOW_ACTION_SELECT_REVIEWER = 'selectrevieweraction';
   ],
   standalone: true,
 })
-export class AdvancedWorkflowActionSelectReviewerComponent extends AdvancedWorkflowActionComponent implements OnInit, OnDestroy {
+export class AdvancedWorkflowActionSelectReviewerComponent
+  extends AdvancedWorkflowActionComponent
+  implements OnInit, OnDestroy {
 
+  /** Permite múltiplos revisores */
   multipleReviewers = true;
 
+  /** Revisores selecionados */
   selectedReviewers: EPerson[] = [];
 
+  /** Orientador selecionado */
+  selectedAdvisor: EPerson | null = null;
+
+  /** Configuração dos botões */
   reviewersListActionConfig: EPersonListActionConfig;
+  advisorListActionConfig: EPersonListActionConfig;
 
-  /**
-   * When the component is created the value is `undefined`, afterwards it will be set to either the group id or `null`.
-   * It needs to be subscribed in the **ngOnInit()** because otherwise some unnecessary request will be made.
-   */
+  /** IDs de grupo */
   groupId?: string | null;
+  advisorGroupId?: string | null;
 
+  /** Controle de erro na interface */
+  displayError = false;
+  advisorError = false;
+
+  /** Assinaturas */
   subs: Subscription[] = [];
 
-  displayError = false;
+  /** Referência ao componente filho (lista de revisores) */
+  @ViewChild(ReviewersListComponent)
+  reviewersListComponent!: ReviewersListComponent;
 
   constructor(
     protected route: ActivatedRoute,
@@ -83,88 +100,135 @@ export class AdvancedWorkflowActionSelectReviewerComponent extends AdvancedWorkf
     protected requestService: RequestService,
     protected location: Location,
   ) {
-    super(route, workflowItemService, router, routeService, notificationsService, translationService, workflowActionService, claimedTaskDataService, requestService, location);
-  }
-
-  ngOnDestroy(): void {
-    this.subs.forEach((subscription: Subscription) => subscription.unsubscribe());
+    super(
+      route,
+      workflowItemService,
+      router,
+      routeService,
+      notificationsService,
+      translationService,
+      workflowActionService,
+      claimedTaskDataService,
+      requestService,
+      location,
+    );
   }
 
   ngOnInit(): void {
     super.ngOnInit();
-    if (this.multipleReviewers) {
-      this.reviewersListActionConfig = {
-        add: {
-          css: 'btn-outline-primary',
-          disabled: false,
-          icon: 'fas fa-plus',
-        },
-        remove: {
-          css: 'btn-outline-danger',
-          disabled: false,
-          icon: 'fas fa-minus',
-        },
-      };
-    } else {
-      this.reviewersListActionConfig = {
-        add: {
-          css: 'btn-outline-primary',
-          disabled: false,
-          icon: 'fas fa-check',
-        },
-        remove: {
-          css: 'btn-primary',
-          disabled: true,
-          icon: 'fas fa-check',
-        },
-      };
-    }
-    this.subs.push(this.workflowAction$.subscribe((workflowAction: WorkflowAction) => {
-      if (workflowAction) {
-        this.groupId = (workflowAction.advancedInfo as SelectReviewerAdvancedWorkflowInfo[])[0].group;
-      } else {
-        this.groupId = null;
-      }
-    }));
+
+    // Configuração dos botões
+    this.reviewersListActionConfig = {
+      add: { css: 'btn-outline-primary', disabled: false, icon: 'fas fa-plus' },
+      remove: { css: 'btn-outline-danger', disabled: false, icon: 'fas fa-minus' },
+    };
+
+    this.advisorListActionConfig = {
+      add: { css: 'btn-outline-success', disabled: false, icon: 'fas fa-user-graduate' },
+      remove: { css: 'btn-outline-danger', disabled: false, icon: 'fas fa-minus' },
+    };
+
+    // Carrega informações da ação
+    this.subs.push(
+      this.workflowAction$.subscribe((workflowAction: WorkflowAction) => {
+        if (workflowAction) {
+          const info = (workflowAction.advancedInfo as SelectReviewerAdvancedWorkflowInfo[])[0];
+          this.groupId = info.group;
+          this.advisorGroupId = info.group;
+        } else {
+          this.groupId = null;
+          this.advisorGroupId = null;
+        }
+      }),
+    );
   }
 
+  ngOnDestroy(): void {
+    this.subs.forEach((s) => s.unsubscribe());
+  }
+
+  /** Tipo da ação */
   getType(): string {
     return ADVANCED_WORKFLOW_ACTION_SELECT_REVIEWER;
   }
 
-  /**
-   * Only performs the action when some reviewers have been selected.
-   */
+  /** Atualiza lista de revisores */
+  onSelectedReviewersUpdated(reviewers: EPerson[]): void {
+    this.selectedReviewers = reviewers;
+    this.displayError = false;
+  }
+
+  /** Atualiza orientador */
+  onAdvisorSelected(advisor: EPerson): void {
+    this.selectedAdvisor = advisor;
+    this.advisorError = false;
+
+    this.notificationsService.info(
+      this.translationService.instant('advanced-workflow-action.select-reviewer.advisor.selected.title'),
+      this.translationService.instant('advanced-workflow-action.select-reviewer.advisor.selected.message', {
+        name: advisor.name ?? advisor.email,
+      }),
+    );
+  }
+
+  /** Valida antes de enviar */
   performAction(): void {
-    if (this.selectedReviewers.length > 0) {
-      super.performAction();
-    } else {
+    this.displayError = false;
+    this.advisorError = false;
+
+    if (this.selectedReviewers.length === 0) {
       this.displayError = true;
+      return;
     }
+
+    if (!this.selectedAdvisor) {
+      this.advisorError = true;
+      return;
+    }
+
+    super.performAction();
   }
 
   /**
-   * Returns the task option and the selected {@link EPerson} id(s)
+   * 🧾 Monta o corpo da requisição no formato correto (multipart/form-data)
    */
-  createBody(): any {
-    return {
-      [ADVANCED_WORKFLOW_TASK_OPTION_SELECT_REVIEWER]: true,
-      eperson: this.selectedReviewers.map((ePerson: EPerson) => ePerson.id),
-    };
+  createBody(): FormData {
+    const formData = new FormData();
+
+    // ⚠️ O nome abaixo deve ser exatamente igual ao "option id" configurado no workflow.xml
+    formData.append(ADVANCED_WORKFLOW_TASK_OPTION_SELECT_REVIEWER, 'true');
+
+    // Revisores
+    this.selectedReviewers.forEach((reviewer) => {
+      formData.append('eperson', reviewer.id);
+    });
+
+    // Orientador
+    if (this.selectedAdvisor) {
+      formData.append('advisor', this.selectedAdvisor.id);
+    }
+
+    return formData;
   }
 
   /**
-   * Hardcoded the previous page url because the {@link ReviewersListComponent} changes the previous route when
-   * switching between the different pages
+   * 🚀 Envia a requisição ao backend corretamente
    */
+  sendRequest(id: string): Observable<boolean> {
+    const formData = this.createBody();
+
+    // submitTask detecta FormData automaticamente e envia com multipart/form-data
+    return this.claimedTaskDataService
+      .submitTask(id, formData)
+      .pipe(map((response: ProcessTaskResponse) => response.hasSucceeded));
+  }
+
+  /** Retorna à tela anterior */
   previousPage(): void {
     let queryParams: Params = this.previousQueryParameters;
     if (!hasValue(queryParams)) {
-      queryParams = {
-        configuration: 'workflow',
-      };
+      queryParams = { configuration: 'workflow' };
     }
-    void this.router.navigate(['/mydspace'], { queryParams: queryParams });
+    void this.router.navigate(['/mydspace'], { queryParams });
   }
-
 }

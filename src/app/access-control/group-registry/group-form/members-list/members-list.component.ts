@@ -4,9 +4,11 @@ import {
 } from '@angular/common';
 import {
   Component,
+  EventEmitter,
   Input,
   OnDestroy,
   OnInit,
+  Output,
 } from '@angular/core';
 import {
   ReactiveFormsModule,
@@ -24,7 +26,6 @@ import {
   BehaviorSubject,
   combineLatest as observableCombineLatest,
   Observable,
-  ObservedValueOf,
   of,
   Subscription,
 } from 'rxjs';
@@ -59,8 +60,6 @@ import { PaginationComponent } from '../../../../shared/pagination/pagination.co
 import { PaginationComponentOptions } from '../../../../shared/pagination/pagination-component-options.model';
 import { getEPersonEditRoute } from '../../../access-control-routing-paths';
 
-// todo: optimize imports
-
 /**
  * Keys to keep track of specific subscriptions
  */
@@ -71,28 +70,16 @@ enum SubKey {
 }
 
 /**
- * The layout config of the buttons in the last column
+ * Button configuration
  */
 export interface EPersonActionConfig {
-  /**
-   * The css classes that should be added to the button
-   */
   css?: string;
-  /**
-   * Whether the button should be disabled
-   */
   disabled: boolean;
-  /**
-   * The Font Awesome icon that should be used
-   */
   icon: string;
 }
 
 /**
- * The {@link EPersonActionConfig} that should be used to display the button. The remove config will be used when the
- * {@link EPerson} is already a member of the {@link Group} and the remove config will be used otherwise.
- *
- * *See {@link actionConfig} for an example*
+ * Configuration for add/remove buttons
  */
 export interface EPersonListActionConfig {
   add: EPersonActionConfig;
@@ -114,9 +101,6 @@ export interface EPersonListActionConfig {
   ],
   standalone: true,
 })
-/**
- * The list of members in the edit group page
- */
 export class MembersListComponent implements OnInit, OnDestroy {
 
   @Input()
@@ -137,24 +121,31 @@ export class MembersListComponent implements OnInit, OnDestroy {
   };
 
   /**
+   * 🔹 Evento emitido quando um usuário é selecionado como orientador
+   */
+  @Output() advisorSelected = new EventEmitter<EPerson>();
+
+  /**
    * EPeople being displayed in search result, initially all members, after search result of search
    */
   ePeopleSearch: BehaviorSubject<PaginatedList<EPerson>> = new BehaviorSubject<PaginatedList<EPerson>>(undefined);
+
   /**
    * List of EPeople members of currently active group being edited
    */
   ePeopleMembersOfGroup: BehaviorSubject<PaginatedList<EpersonDtoModel>> = new BehaviorSubject(undefined);
 
   /**
-   * Pagination config used to display the list of EPeople that are result of EPeople search
+   * Pagination config used to display search results
    */
   configSearch: PaginationComponentOptions = Object.assign(new PaginationComponentOptions(), {
     id: 'sml',
     pageSize: 5,
     currentPage: 1,
   });
+
   /**
-   * Pagination config used to display the list of EPerson Membes of active group being edited
+   * Pagination config used to display members list
    */
   config: PaginationComponentOptions = Object.assign(new PaginationComponentOptions(), {
     id: 'ml',
@@ -162,21 +153,10 @@ export class MembersListComponent implements OnInit, OnDestroy {
     currentPage: 1,
   });
 
-  /**
-   * Map of active subscriptions
-   */
   subs: Map<SubKey, Subscription> = new Map();
-
-  // The search form
   searchForm;
-
-  // Current search in edit group - epeople search form
-  currentSearchQuery: string;
-
-  // Whether or not user has done a EPeople search yet
-  searchDone: boolean;
-
-  // current active group being edited
+  currentSearchQuery = '';
+  searchDone = false;
   groupBeingEdited: Group;
 
   readonly getEPersonEditRoute = getEPersonEditRoute;
@@ -190,171 +170,145 @@ export class MembersListComponent implements OnInit, OnDestroy {
     protected paginationService: PaginationService,
     protected router: Router,
     public dsoNameService: DSONameService,
-  ) {
-    this.currentSearchQuery = '';
-  }
+  ) {}
 
   ngOnInit(): void {
-    this.searchForm = this.formBuilder.group(({
-      query: '',
-    }));
-    this.subs.set(SubKey.ActiveGroup, this.groupDataService.getActiveGroup().subscribe((activeGroup: Group) => {
-      if (activeGroup != null) {
-        this.groupBeingEdited = activeGroup;
-        this.retrieveMembers(this.config.currentPage);
-        this.search({ query: '' });
-      }
-    }));
-  }
+    this.searchForm = this.formBuilder.group({ query: '' });
 
-  /**
-   * Retrieve the EPersons that are members of the group
-   *
-   * @param page the number of the page to retrieve
-   * @private
-   */
-  retrieveMembers(page: number): void {
-    this.unsubFrom(SubKey.Members);
-    this.subs.set(SubKey.Members,
-      this.paginationService.getCurrentPagination(this.config.id, this.config).pipe(
-        switchMap((currentPagination) => {
-          return this.ePersonDataService.findListByHref(this.groupBeingEdited._links.epersons.href, {
-            currentPage: currentPagination.currentPage,
-            elementsPerPage: currentPagination.pageSize,
-          },
-          );
-        }),
-        getAllCompletedRemoteData(),
-        map((rd: RemoteData<any>) => {
-          if (rd.hasFailed) {
-            this.notificationsService.error(this.translateService.get(this.messagePrefix + '.notification.failure', { cause: rd.errorMessage }));
-          } else {
-            return rd;
-          }
-        }),
-        switchMap((epersonListRD: RemoteData<PaginatedList<EPerson>>) => {
-          const dtos$ = observableCombineLatest([...epersonListRD.payload.page.map((member: EPerson) => {
-            const dto$: Observable<EpersonDtoModel> = observableCombineLatest(
-              this.isMemberOfGroup(member), (isMember: ObservedValueOf<Observable<boolean>>) => {
-                const epersonDtoModel: EpersonDtoModel = new EpersonDtoModel();
-                epersonDtoModel.eperson = member;
-                epersonDtoModel.ableToDelete = isMember;
-                return epersonDtoModel;
-              });
-            return dto$;
-          })]);
-          return dtos$.pipe(defaultIfEmpty([]), map((dtos: EpersonDtoModel[]) => {
-            return buildPaginatedList(epersonListRD.payload.pageInfo, dtos);
-          }));
-        }),
-      ).subscribe((paginatedListOfDTOs: PaginatedList<EpersonDtoModel>) => {
-        this.ePeopleMembersOfGroup.next(paginatedListOfDTOs);
-      }),
+    this.subs.set(
+      SubKey.ActiveGroup,
+      this.groupDataService.getActiveGroup().subscribe((activeGroup: Group) => {
+        if (activeGroup != null) {
+          this.groupBeingEdited = activeGroup;
+          this.retrieveMembers(this.config.currentPage);
+          this.search({ query: '' });
+        }
+      })
     );
   }
 
   /**
-   * We always return true since this is only used by the top section (which represents all the users part of the group
-   * in {@link MembersListComponent})
-   *
-   * @param possibleMember  EPerson that is a possible member (being tested) of the group currently being edited
+   * Retrieve the EPersons that are members of the group
    */
-  isMemberOfGroup(possibleMember: EPerson): Observable<boolean> {
+  retrieveMembers(page: number): void {
+    this.unsubFrom(SubKey.Members);
+    this.subs.set(
+      SubKey.Members,
+      this.paginationService.getCurrentPagination(this.config.id, this.config).pipe(
+        switchMap((currentPagination) =>
+          this.ePersonDataService.findListByHref(this.groupBeingEdited._links.epersons.href, {
+            currentPage: currentPagination.currentPage,
+            elementsPerPage: currentPagination.pageSize,
+          })
+        ),
+        getAllCompletedRemoteData(),
+        switchMap((epersonListRD: RemoteData<PaginatedList<EPerson>>) => {
+          const dtos$ = observableCombineLatest(
+            epersonListRD.payload.page.map((member: EPerson) =>
+              observableCombineLatest(this.isMemberOfGroup(member)).pipe(
+                map(([isMember]) => {
+                  const dto = new EpersonDtoModel();
+                  dto.eperson = member;
+                  dto.ableToDelete = isMember;
+                  return dto;
+                })
+              )
+            )
+          );
+          return dtos$.pipe(
+            defaultIfEmpty([]),
+            map((dtos: EpersonDtoModel[]) => buildPaginatedList(epersonListRD.payload.pageInfo, dtos))
+          );
+        })
+      ).subscribe((paginatedListOfDTOs: PaginatedList<EpersonDtoModel>) => {
+        this.ePeopleMembersOfGroup.next(paginatedListOfDTOs);
+      })
+    );
+  }
+
+  isMemberOfGroup(_member: EPerson): Observable<boolean> {
     return of(true);
   }
 
-  /**
-   * Unsubscribe from a subscription if it's still subscribed, and remove it from the map of
-   * active subscriptions
-   *
-   * @param key The key of the subscription to unsubscribe from
-   * @private
-   */
-  protected unsubFrom(key: SubKey) {
+  protected unsubFrom(key: SubKey): void {
     if (this.subs.has(key)) {
       this.subs.get(key).unsubscribe();
       this.subs.delete(key);
     }
   }
 
-  /**
-   * Deletes a given EPerson from the members list of the group currently being edited
-   * @param eperson   EPerson we want to delete as member from group that is currently being edited
-   */
-  deleteMemberFromGroup(eperson: EPerson) {
+  deleteMemberFromGroup(eperson: EPerson): void {
     this.groupDataService.getActiveGroup().pipe(take(1)).subscribe((activeGroup: Group) => {
-      if (activeGroup != null) {
+      if (activeGroup) {
         const response = this.groupDataService.deleteMemberFromGroup(activeGroup, eperson);
         this.showNotifications('deleteMember', response, this.dsoNameService.getName(eperson), activeGroup);
-        // Reload search results (if there is an active query).
-        // This will potentially add this deleted subgroup into the list of search results.
         if (this.currentSearchQuery != null) {
           this.search({ query: this.currentSearchQuery });
         }
       } else {
-        this.notificationsService.error(this.translateService.get(this.messagePrefix + '.notification.failure.noActiveGroup'));
+        this.notificationsService.error(
+          this.translateService.get(this.messagePrefix + '.notification.failure.noActiveGroup')
+        );
       }
     });
   }
 
-  /**
-   * Adds a given EPerson to the members list of the group currently being edited
-   * @param eperson   EPerson we want to add as member to group that is currently being edited
-   */
-  addMemberToGroup(eperson: EPerson) {
+  addMemberToGroup(eperson: EPerson): void {
     this.groupDataService.getActiveGroup().pipe(take(1)).subscribe((activeGroup: Group) => {
-      if (activeGroup != null) {
+      if (activeGroup) {
         const response = this.groupDataService.addMemberToGroup(activeGroup, eperson);
         this.showNotifications('addMember', response, this.dsoNameService.getName(eperson), activeGroup);
-        // Reload search results (if there is an active query).
-        // This will potentially add this deleted subgroup into the list of search results.
         if (this.currentSearchQuery != null) {
           this.search({ query: this.currentSearchQuery });
         }
       } else {
-        this.notificationsService.error(this.translateService.get(this.messagePrefix + '.notification.failure.noActiveGroup'));
+        this.notificationsService.error(
+          this.translateService.get(this.messagePrefix + '.notification.failure.noActiveGroup')
+        );
       }
     });
   }
 
   /**
-   * Search all EPeople who are NOT a member of the current group by name, email or metadata
-   * @param data  Contains query param
+   * ✅ Método funcional: seleciona um usuário como orientador e emite evento
    */
-  search(data: any) {
+  selectAsAdvisor(eperson: EPerson): void {
+    console.debug('[MembersList] Orientador selecionado:', eperson);
+    this.advisorSelected.emit(eperson);
+  }
+
+  search(data: any): void {
     this.unsubFrom(SubKey.SearchResults);
-    this.subs.set(SubKey.SearchResults,
+    this.subs.set(
+      SubKey.SearchResults,
       this.paginationService.getCurrentPagination(this.configSearch.id, this.configSearch).pipe(
         switchMap((paginationOptions) => {
-          const query: string = data.query;
+          const query = data.query;
           if (query != null && this.currentSearchQuery !== query && this.groupBeingEdited) {
             this.currentSearchQuery = query;
             this.paginationService.resetPage(this.configSearch.id);
           }
           this.searchDone = true;
 
-          return this.ePersonDataService.searchNonMembers(this.currentSearchQuery, this.groupBeingEdited.id, {
-            currentPage: paginationOptions.currentPage,
-            elementsPerPage: paginationOptions.pageSize,
-          }, false, true);
+          return this.ePersonDataService.searchNonMembers(
+            this.currentSearchQuery,
+            this.groupBeingEdited.id,
+            {
+              currentPage: paginationOptions.currentPage,
+              elementsPerPage: paginationOptions.pageSize,
+            },
+            false,
+            true
+          );
         }),
         getAllCompletedRemoteData(),
-        map((rd: RemoteData<any>) => {
-          if (rd.hasFailed) {
-            this.notificationsService.error(this.translateService.get(this.messagePrefix + '.notification.failure', { cause: rd.errorMessage }));
-          } else {
-            return rd;
-          }
-        }),
-        getRemoteDataPayload())
-        .subscribe((paginatedListOfEPersons: PaginatedList<EPerson>) => {
-          this.ePeopleSearch.next(paginatedListOfEPersons);
-        }));
+        getRemoteDataPayload()
+      ).subscribe((paginatedListOfEPersons: PaginatedList<EPerson>) => {
+        this.ePeopleSearch.next(paginatedListOfEPersons);
+      })
+    );
   }
 
-  /**
-   * unsub all subscriptions
-   */
   ngOnDestroy(): void {
     for (const key of this.subs.keys()) {
       this.unsubFrom(key);
@@ -363,30 +317,26 @@ export class MembersListComponent implements OnInit, OnDestroy {
     this.paginationService.clearPagination(this.configSearch.id);
   }
 
-  /**
-   * Shows a notification based on the success/failure of the request
-   * @param messageSuffix   Suffix for message
-   * @param response        RestResponse observable containing success/failure request
-   * @param nameObject      Object request was about
-   * @param activeGroup     Group currently being edited
-   */
   showNotifications(messageSuffix: string, response: Observable<RemoteData<any>>, nameObject: string, activeGroup: Group) {
     response.pipe(getFirstCompletedRemoteData()).subscribe((rd: RemoteData<any>) => {
       if (rd.hasSucceeded) {
-        this.notificationsService.success(this.translateService.get(this.messagePrefix + '.notification.success.' + messageSuffix, { name: nameObject }));
+        this.notificationsService.success(
+          this.translateService.get(this.messagePrefix + '.notification.success.' + messageSuffix, {
+            name: nameObject,
+          })
+        );
       } else {
-        this.notificationsService.error(this.translateService.get(this.messagePrefix + '.notification.failure.' + messageSuffix, { name: nameObject }));
+        this.notificationsService.error(
+          this.translateService.get(this.messagePrefix + '.notification.failure.' + messageSuffix, {
+            name: nameObject,
+          })
+        );
       }
     });
   }
 
-  /**
-   * Reset all input-fields to be empty and search all search
-   */
-  clearFormAndResetResult() {
-    this.searchForm.patchValue({
-      query: '',
-    });
+  clearFormAndResetResult(): void {
+    this.searchForm.patchValue({ query: '' });
     this.search({ query: '' });
   }
 }
